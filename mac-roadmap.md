@@ -11,7 +11,7 @@ Status of the work to run VaultDesk on macOS, and what is left.
 | [1](#phase-1-usable-vault-client) | Usable vault client | 7 / 9 | In progress (branch `macos-port`) |
 | [2](#phase-2-desktop-integration) | Desktop integration | 0 / 7 | Not started |
 | [3](#phase-3-security-features) | Security features | 0 / 4 | Not started |
-| [4](#phase-4-release) | Signed releases and updates | 0 / 6 | Not started |
+| [4](#phase-4-release) | Signed releases and updates | 0 / 7 | Not started |
 | [5](#phase-5-passkey-provider) | Passkey provider | 0 / 4 | Not started |
 
 Status values: Not started, In progress, Done, Blocked (say why in the log).
@@ -125,10 +125,11 @@ Estimate: one to two weeks.
 
 ## Phase 4: Release
 
-Estimate: about a week, plus Apple Developer account setup.
+Estimate: about a week. No Apple Developer account is needed for the baseline.
 
 - [ ] **Universal binary.** Build `aarch64-apple-darwin` and `x86_64-apple-darwin` and merge with `lipo`.
-- [ ] **Signing and notarization.** Developer ID certificate, hardened runtime, entitlements file, `notarytool`, stapling. Check that an update signed with the same identity reads the existing Keychain entries without a prompt.
+- [ ] **Signing with a stable self-signed identity.** This is the baseline, and it needs no Apple Developer account. It mirrors Windows today, where the installer has no Authenticode signature (the README tells users to click through SmartScreen) and only the updater's own Ed25519 signature is checked. Create one self-signed code-signing certificate with a long validity, keep its key as a CI secret, and sign every release with it and with the hardened runtime. macOS ties Keychain access and privacy grants to the signing identity, so they survive updates; with an ad hoc signature they are lost on every build. Gatekeeper still blocks the first launch of a downloaded copy, so document the steps: on macOS 15 and later, System Settings > Privacy & Security > Open Anyway, or `xattr -dr com.apple.quarantine`. To verify: an update signed with the same identity reads the existing Keychain entries without a prompt. To decide: what to do if the key is lost (users are asked again once) or leaked (rotate it).
+- [ ] **Notarization (optional).** Only if the maintainer has, or wants, an Apple Developer account: Developer ID certificate, `notarytool`, stapling. It removes the Gatekeeper step for users. Nothing else in Phases 1 to 4 should depend on it.
 - [ ] **DMG.** Package the signed app as `VaultDesk-<version>-macos.dmg`.
 - [ ] **Release workflow.** Add the macOS build to `.github/workflows/release.yml` and sign the DMG with the update key.
 - [ ] **Updater.** `crates/core/src/update.rs` accepts only `-setup-x64.exe` assets and `crates/app/src/updater.rs` is off outside Windows. Pick the asset by platform and replace the app bundle instead of running an installer.
@@ -136,7 +137,7 @@ Estimate: about a week, plus Apple Developer account setup.
 
 ## Phase 5: Passkey provider
 
-Estimate: several weeks, with the most uncertainty. Can ship after everything else.
+Estimate: several weeks, with the most uncertainty. Can ship after everything else. It most likely needs an Apple Developer account, because an app extension has to be signed with entitlements and a provisioning profile; confirm this before any design work.
 
 `crates/passkeys` and `crates/win-webauthn` (about 7,600 lines) implement the Windows passkey plugin API and do not carry over. macOS needs a credential provider app extension.
 
@@ -148,7 +149,7 @@ Estimate: several weeks, with the most uncertainty. Can ship after everything el
 ## Open questions
 
 - Minimum macOS version to support.
-- Whether an Apple Developer account is available (needed for Phase 4, Phase 5 and possibly the security key task).
+- The plan does not assume an Apple Developer account. Without one there is no notarization, and three features need checking, because they may depend on entitlements that only a paid account can sign: the passkey provider extension (Phase 5, almost certainly), security keys through AuthenticationServices (Phase 3; a CTAP HID library avoids it), and Touch ID unlock bound to a Secure Enclave key (Phase 3; the fallback is a Touch ID prompt in front of a Keychain entry, which is weaker).
 - `LSMinimumSystemVersion` is set to 11.0 in the build script as a placeholder. Confirm what the UI toolkit really supports.
 - Mac App Store or direct download only. The sandbox would rule out autotype and complicate the SSH agent.
 
@@ -157,6 +158,7 @@ Estimate: several weeks, with the most uncertainty. Can ship after everything el
 Newest first. One line per change: date, what changed, link to the PR or commit.
 
 - 2026-12-21: Decided not to declare the `bitwarden://` scheme on macOS, to keep the project's rule of never holding the link permanently. Duo uses the paste path there.
+- 2026-12-21: Release signing plan changed: a stable self-signed identity is the baseline, to match the unsigned Windows releases and not require an Apple Developer account. Notarization is optional.
 - 2026-12-21: Split the work into seven commits on `macos-port` and moved this roadmap to its own branch, `macos-port-notes`.
 - 2026-12-21: Added the "Working on the port" section.
 - 2026-12-21: Confirmed that a rebuilt ad hoc signed bundle triggers a Keychain prompt. The build script now accepts `CODESIGN_IDENTITY`.
